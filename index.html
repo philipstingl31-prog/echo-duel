@@ -48,6 +48,7 @@ body.play,body.play canvas{cursor:none}
 #strip{position:static;display:flex;width:max-content}#strip span{width:150px;height:88px;display:grid;place-content:center;text-align:center;font-size:20px;border-right:2px solid var(--ink2)}#strip b{font-size:28px;color:var(--sig)}
 #items{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;max-width:960px}#items button{width:180px;text-align:left;padding:12px 14px;font-size:28px;border-top:5px solid #0000}#items button.on{border-top-color:var(--sig)}
 #items span{display:block;font:13px Barlow,sans-serif}#items i{display:block;height:4px;margin:2px 0 6px;background:currentColor;animation:grow .5s ease-out}@keyframes grow{from{width:0}}
+#voiceDock{display:none;position:fixed;z-index:8;left:50%;bottom:18px;transform:translateX(-50%);align-items:center;gap:8px;padding:8px 12px;background:#07122aee;border:1px solid #2ee6ff;border-radius:8px}#voiceDock small{color:#c8d6ed;max-width:230px}
 @media(prefers-reduced-motion:reduce){.o>*,#menu h1,#items i{animation:none!important}}
 </style></head><body>
 <div id="flash"></div><div id="hurt"></div><div id="hit">✕</div><div id="top"></div><div id="feed"></div><canvas id="radar" width="150" height="150"></canvas><div id="stat"></div><div id="ammo"></div><div id="msg"></div><div id="cross"><i></i><i></i><i></i><i></i><b></b></div><div id="scope"></div><div id="reel"><div id="strip"></div></div><div id="glitch"></div>
@@ -56,7 +57,7 @@ body.play,body.play canvas{cursor:none}
 <div>Mitspieler <span class="seg"><label><input type="radio" name="nA" value="0"><b>0</b></label><label><input type="radio" name="nA" value="1"><b>1</b></label><label><input type="radio" name="nA" value="2" checked><b>2</b></label></span></div>
 <div>Gegner <span class="seg"><label><input type="radio" name="nB" value="1"><b>1</b></label><label><input type="radio" name="nB" value="2"><b>2</b></label><label><input type="radio" name="nB" value="3" checked><b>3</b></label></span></div>
 <div>Bot-Stärke <span class="seg"><label><input type="radio" name="diff" value="0"><b>Normal</b></label><label><input type="radio" name="diff" value="1" checked><b>Schwer</b></label><label><input type="radio" name="diff" value="2"><b>Profi</b></label></span></div>
-<label>Lautstärke <input id="vol" type="range" min="0" max="1.2" step="0.05" value="0.6"></label>
+<label>Master <input id="vol" type="range" min="0" max="1.2" step="0.05" value="0.6"></label><label>Spieleffekte <input id="sfx" type="range" min="0" max="1.2" step="0.05" value="0.85"></label>
 <label>Mausempfindlichkeit <input id="sens" type="range" min="0.3" max="3" step="0.1" value="1"></label>
 <button id="go">Match starten</button>
 <h2>Mit Freunden</h2>
@@ -65,9 +66,10 @@ body.play,body.play canvas{cursor:none}
 <p id="net"></p>
 <div id="keys"><span><kbd>WASD</kbd>Bewegen</span><span><kbd>Klick</kbd>Schießen</span><span><kbd>Shift</kbd>Sprint, Slide</span><span><kbd>Rechts</kbd>Zielen</span><span><kbd>Leer</kbd>Dash</span><span><kbd>R</kbd>Nachladen</span><span><kbd>C</kbd>Schleichen</span><span><kbd>1–5</kbd>Waffe</span><span><kbd>E</kbd>Time Anchor</span><span><kbd>B</kbd>Shop</span><span><kbd>Q F G</kbd>Würfe</span><span><kbd>P</kbd>Pause</span></div></div>
 <div class="o" id="shop"><h2 id="shopT"></h2><div id="items"></div><button id="ready">Bereit</button></div>
-<div class="o" id="pause"><h2>Pause</h2><label>Lautstärke <input id="vol2" type="range" min="0" max="1.2" step="0.05" value="0.6"></label>
+<div class="o" id="pause"><h2>Pause</h2><label>Master <input id="vol2" type="range" min="0" max="1.2" step="0.05" value="0.6"></label><label>Spieleffekte <input id="sfx2" type="range" min="0" max="1.2" step="0.05" value="0.85"></label>
 <label>Mausempfindlichkeit <input id="sens2" type="range" min="0.3" max="3" step="0.1" value="1"></label><button id="resume">Weiterspielen</button></div>
 <div id="abil"></div><div id="rl"></div>
+<div id="voiceDock"><button id="voice">🎙 Voice-Chat starten</button><button id="mute" disabled>Stummschalten</button><small id="voiceStatus">Sprache ist aus</small></div>
 
 <script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
 <script type="module">
@@ -82,18 +84,19 @@ const CFG={round:15,rounds:5,buy:12,hz:30,tele:.2,echoSpeed:55,col:[0x2ee6ff,0xf
 
 /* ===== AudioEngine: Web-Audio-Synthese mit Hall, Kompressor und Richtungshören ===== */
 class AudioEngine{
- constructor(){this.vol=.6;this.ear=null}
+ constructor(){this.vol=.6;this.fx=.85;this.ear=null}
  init(){if(this.c){this.c.resume();return}const c=this.c=new AudioContext(),sr=c.sampleRate;
-  this.out=c.createGain();this.out.gain.value=this.vol;this.out.connect(c.createDynamicsCompressor()).connect(c.destination);
+  this.out=c.createGain();this.out.gain.value=this.vol;this.sfx=c.createGain();this.sfx.gain.value=this.fx;this.sfx.connect(this.out);this.out.connect(c.createDynamicsCompressor()).connect(c.destination);
   const ir=c.createBuffer(2,sr*1.3,sr);for(let k=0;k<2;k++){const d=ir.getChannelData(k);for(let i=0;i<d.length;i++)d[i]=rnd()*(1-i/d.length)**3}
-  this.rev=c.createConvolver();this.rev.buffer=ir;this.rev.connect(this.out);
+  this.rev=c.createConvolver();this.rev.buffer=ir;this.rev.connect(this.sfx);
   this.nz=c.createBuffer(1,sr*2,sr);const n=this.nz.getChannelData(0);for(let i=0;i<n.length;i++)n[i]=rnd();
   // Echo-Schleife für Geister
-  this.echo=c.createBiquadFilter();this.echo.frequency.value=1600;const d=c.createDelay(),f=c.createGain();d.delayTime.value=.14;f.gain.value=.45;this.echo.connect(d);d.connect(f).connect(d);d.connect(this.out)}
- volume(v){this.vol=v;if(this.c)this.out.gain.value=v}
+  this.echo=c.createBiquadFilter();this.echo.frequency.value=1600;const d=c.createDelay(),f=c.createGain();d.delayTime.value=.14;f.gain.value=.45;this.echo.connect(d);d.connect(f).connect(d);d.connect(this.sfx)}
+ volume(v){this.vol=v;if(this.c)this.out.gain.value=v;try{localStorage.setItem("echo-master",v)}catch{}}
+ effects(v){this.fx=v;if(this.c)this.sfx.gain.value=v;try{localStorage.setItem("echo-sfx",v)}catch{}}
  bus(pos,v=1,wet=.12,echo){const c=this.c;if(!c)return null;let pan=0,cut=18000;
-  if(pos&&this.ear){const dx=pos.x-this.ear.pos.x,dz=pos.z-this.ear.pos.z,d=Math.hypot(dx,dz);if(d>.5){pan=(dx*Math.cos(this.ear.yaw)-dz*Math.sin(this.ear.yaw))/d;v/=1+d*.08;cut=18000/(1+d*.25);wet+=d*.008}}
-  const g=c.createGain(),f=c.createBiquadFilter(),p=c.createStereoPanner(),w=c.createGain();g.gain.value=v;f.frequency.value=cut;p.pan.value=pan;w.gain.value=wet;g.connect(f).connect(p).connect(this.out);p.connect(w).connect(this.rev);if(echo)p.connect(this.echo);return g}
+  if(pos&&this.ear){const dx=pos.x-this.ear.pos.x,dz=pos.z-this.ear.pos.z,d=Math.hypot(dx,dz);if(d>.5){pan=(dx*Math.cos(this.ear.yaw)-dz*Math.sin(this.ear.yaw))/d;v/=1+d*.08;cut=18000/(1+d*.25);wet+=d*.008;if(this.arena&&!this.arena.wall(this.ear.pos.clone().setY(1.5),pos.clone().setY(1.5))){v*=.52;cut=Math.min(cut,1250);wet+=.12}}}
+  const g=c.createGain(),f=c.createBiquadFilter(),p=c.createStereoPanner(),w=c.createGain();g.gain.value=v;f.frequency.value=cut;p.pan.value=pan;w.gain.value=wet;g.connect(f).connect(p).connect(this.sfx);p.connect(w).connect(this.rev);if(echo)p.connect(this.echo);return g}
  env(node,bus,t,v,at){const g=this.c.createGain(),n=this.c.currentTime+at;g.gain.setValueAtTime(.0001,n);g.gain.exponentialRampToValueAtTime(v,n+.004);g.gain.exponentialRampToValueAtTime(.0001,n+t);node.connect(g).connect(bus);return n}
  osc(b,type,a,z,t,v,at=0){if(!b)return;const o=this.c.createOscillator(),n=this.env(o,b,t,v,at);o.type=type;o.frequency.setValueAtTime(a,n);o.frequency.exponentialRampToValueAtTime(z,n+t);o.start(n);o.stop(n+t+.03)}
  hiss(b,type,a,z,t,v,at=0,q=1){if(!b)return;const src=this.c.createBufferSource(),f=this.c.createBiquadFilter();src.buffer=this.nz;src.loop=true;f.type=type;f.Q.value=q;src.connect(f);const n=this.env(f,b,t,v,at);f.frequency.setValueAtTime(a,n);f.frequency.exponentialRampToValueAtTime(z,n+t);src.start(n,Math.random());src.stop(n+t+.03)}
@@ -125,6 +128,8 @@ class AudioEngine{
  beep(go){this.notes(go?[784,1175,1568]:[587],"triangle",0,go?.45:.14,go?.3:.5,.3)}
  jingle(win){this.notes(win?[523,659,784,1047,1319]:[392,370,311,233],"triangle",win?.11:.2,.55,.3,.5)}
  ui(){this.osc(this.bus(null,.5,0),"sine",750,1100,.04,.18)}
+ switch(){const b=this.bus(null,.42,0);this.click(b,0,1800);this.osc(b,"triangle",540,960,.055,.16,.012)}
+ dryFire(){const b=this.bus(null,.5,0);this.click(b,0,850);this.osc(b,"sine",220,110,.07,.2,.01)}
  toss(pos){const b=this.bus(pos,.8);this.click(b,0,4000);this.hiss(b,"bandpass",600,2200,.18,.7,.04,2)}
  bounce(pos){const b=this.bus(pos,.9,.2);this.osc(b,"triangle",1100+rnd(150),600,.06,.4);this.click(b,0,2000)}
  bang(pos){const b=this.bus(pos,1.8,.5);this.hiss(b,"highpass",3000,900,.45,1);this.osc(b,"square",500,50,.18,.5)}
@@ -175,7 +180,7 @@ class WeaponSystem{
 /* ===== ShopSystem ===== */
 class ShopSystem{
  constructor(game){this.g=game;$("ready").onclick=()=>game.startRound()}
- buy(a,i){const w=CFG.W[i];if(this.g.client)this.g.net.up.send({k:"buy",i});if(!a.inv[i]){if(a.credits<w.price)return;a.credits-=w.price;this.g.weapons.give(a,i)}a.slot=i;this.render()}
+ buy(a,i){const w=CFG.W[i];if(this.g.client)this.g.net.up.send({k:"buy",i});if(!a.inv[i]){if(a.credits<w.price)return;a.credits-=w.price;this.g.weapons.give(a,i)}a.slot=i;if(a==this.g.me)this.g.audio.switch();this.render()}
  botBuy(a){for(const i of[2,Math.random()<.6?3:4,1])if(!a.inv[i]&&a.credits>=CFG.W[i].price)this.buy(a,i);a.slot=[2,4,3,1,0].find(i=>a.inv[i])}
  render(){const p=this.g.me;$("items").innerHTML="";CFG.W.forEach((w,i)=>{const b=document.createElement("button"),bar=(t,v)=>`<span>${t}</span><i style="width:${Math.min(1,v)*100}%"></i>`;b.className=p.slot==i?"on":"";
   b.innerHTML=`${w.name}<span><kbd>${i+1}</kbd>${p.inv[i]?(p.slot==i?"Ausgerüstet":"Im Inventar"):w.price+" ¤"}</span>`+bar("Schaden",w.dmg*w.pel/135)+bar("Feuerrate",.1/w.delay)+bar("Magazin",w.mag/28);b.disabled=!p.inv[i]&&p.credits<w.price;b.onclick=()=>this.buy(p,i);$("items").append(b)})}
@@ -258,17 +263,17 @@ class BotAI{
    Öffentliche MQTT-Server vermitteln nur den Verbindungsaufbau (SDP), gespielt wird per WebRTC-DataChannel.
    Ohne TURN-Server klappt das in manchen Netzwerken nicht. Host-autoritativ, Bewegung beim Client. */
 const BROKERS=["wss://broker.emqx.io:8084/mqtt","wss://broker.hivemq.com:8884/mqtt"];
-const newPC=()=>new RTCPeerConnection({iceServers:[{urls:"stun:stun.l.google.com:19302"}]});
+const newPC=()=>{const p=new RTCPeerConnection({iceServers:[{urls:"stun:stun.l.google.com:19302"}]});p.addTransceiver("audio",{direction:"sendrecv"});return p};
 const gathered=pc=>new Promise(r=>{if(pc.iceGatheringState=="complete")return r();pc.addEventListener("icegatheringstatechange",()=>pc.iceGatheringState=="complete"&&r());setTimeout(r,2500)});
 const wrap=(pc,dc)=>{const h={};let gone=false;const end=()=>{if(!gone){gone=true;h.close?.()}};
  dc.onopen=()=>h.open?.();dc.onmessage=e=>h.data?.(JSON.parse(e.data));dc.onclose=end;pc.onconnectionstatechange=()=>{if(pc.connectionState=="failed")end()};
- return{on:(e,f)=>h[e]=f,send:m=>{if(dc.readyState=="open")dc.send(JSON.stringify(m))},close:()=>{gone=true;pc.close()}}};
+ return{pc,on:(e,f)=>h[e]=f,send:m=>{if(dc.readyState=="open")dc.send(JSON.stringify(m))},close:()=>{gone=true;pc.close()}}};
 class NetcodeP2P{
  constructor(g){this.g=g;this.conns=[];this.ev=[];this.acc=0;this.up=null;this.mq=[]}
  get online(){return this.conns.length>0||!!this.up}
  say(t){$("net").textContent=t}
  emit(e){if(this.conns.length)this.ev.push(e)}
- reset(){this.mq.forEach(m=>m.end(true));this.mq=[];clearTimeout(this.to);clearTimeout(this.to2);this.conns.forEach(c=>c.close());this.up?.close();this.conns=[];this.up=null;this.g.client=false}
+ reset(){this.g.voice?.stop();this.mq.forEach(m=>m.end(true));this.mq=[];clearTimeout(this.to);clearTimeout(this.to2);this.conns.forEach(c=>c.close());this.up?.close();this.conns=[];this.up=null;this.g.client=false}
  brokers(topic,onMsg,ready){if(!window.mqtt){this.say("Multiplayer konnte nicht geladen werden. Prüfe die Internetverbindung.");return false}
   this.to=setTimeout(()=>this.say("Keine Verbindung zum Vermittlungsserver. Öffne die heruntergeladene Datei direkt im Browser oder probiere ein anderes Netzwerk (z. B. Handy-Hotspot)."),10000);
   BROKERS.forEach(url=>{const m=mqtt.connect(url,{connectTimeout:8000});this.mq.push(m);m.on("error",()=>{});
@@ -276,13 +281,13 @@ class NetcodeP2P{
  host(){this.reset();const code=Array.from({length:5},()=>"ABCDEFGHJKMNPQRSTUVWXYZ23456789"[Math.random()*31|0]).join(""),seen=new Set(),base="echoduel2/"+code+"/";
   const show=()=>this.say(`Dein Code: ${code}. Freunde verbunden: ${this.conns.length}`);this.say("Raum wird erstellt …");
   this.brokers(base+"host",async(m,o)=>{if(seen.has(o.id))return;seen.add(o.id);const pc=newPC();
-   pc.ondatachannel=e=>{const c=wrap(pc,e.channel);c.on("open",()=>{if(this.g.phase!="menu"||this.conns.length>=5)return c.close();this.conns.push(c);show()});c.on("data",d=>this.g.remote(c,d));
-    c.on("close",()=>{this.conns=this.conns.filter(x=>x!=c);const a=this.g.actors.find(a=>a.conn==c);if(a){a.conn=null;a.ai=new BotAI(a)}show()})};
+   pc.ondatachannel=e=>{const c=wrap(pc,e.channel);c.on("open",()=>{if(this.g.phase!="menu"||this.conns.length>=5)return c.close();c.voiceId=Math.random().toString(36).slice(2,9);this.conns.push(c);this.g.voice.attach(c);this.g.voice.roster();show()});c.on("data",d=>this.g.remote(c,d));
+    c.on("close",()=>{this.conns=this.conns.filter(x=>x!=c);const a=this.g.actors.find(a=>a.conn==c);if(a){a.conn=null;a.ai=new BotAI(a)}this.g.voice.roster();show()})};
    await pc.setRemoteDescription(o.sdp);await pc.setLocalDescription(await pc.createAnswer());await gathered(pc);m.publish(base+o.id,JSON.stringify(pc.localDescription))},show)}
  join(code){code=code.trim().toUpperCase();if(code.length!=5)return this.say("Der Code hat 5 Zeichen.");this.reset();
   const id=Math.random().toString(36).slice(2,10),base="echoduel2/"+code+"/",pc=newPC(),c=wrap(pc,pc.createDataChannel("g"));let offer;this.say("Verbinde …");
-  c.on("open",()=>{clearTimeout(this.to2);this.up=c;this.g.client=true;this.mq.forEach(m=>m.end());this.say("Verbunden. Warte, bis der Host startet.")});
-  c.on("data",m=>m.k=="start"?this.g.build(m.list,m.me):m.k=="dmg"?this.g.hud.damage(V(...m.p),m.n,m.kill):this.g.snap(m));
+  c.on("open",()=>{clearTimeout(this.to2);this.up=c;this.g.client=true;this.g.voice.attach(c);this.mq.forEach(m=>m.end());this.say("Verbunden. Warte, bis der Host startet.")});
+  c.on("data",m=>{if(this.g.voice.handleClient(m))return;if(m.k=="start")this.g.build(m.list,m.me);else if(m.k=="dmg")this.g.hud.damage(V(...m.p),m.n,m.kill);else this.g.snap(m)});
   c.on("close",()=>{this.up=null;this.g.client=false;this.g.toMenu();this.say("Verbindung zum Host getrennt.")});
   const ok=this.brokers(base+id,(m,sdp)=>{if(pc.signalingState=="have-local-offer")pc.setRemoteDescription(sdp)},async m=>{offer||=pc.createOffer().then(o=>pc.setLocalDescription(o)).then(()=>gathered(pc));await offer;m.publish(base+"host",JSON.stringify({id,sdp:pc.localDescription}))});
   if(ok)this.to2=setTimeout(()=>this.say("Keine Antwort. Prüfe den Code (der Host muss seinen Raum offen haben) oder wechselt das Netzwerk."),15000)}
@@ -312,11 +317,27 @@ class HUD{
 }
 
 /* ===== GameEngine ===== */
+class VoiceChat{
+ constructor(g){this.g=g;this.stream=null;this.muted=false;this.peers=new Set();this.mesh=new Map();this.audioEls=[];$('voice').onclick=()=>this.start();$('mute').onclick=()=>this.toggleMute()}
+ status(s){$('voiceStatus').textContent=s}
+ roster(){const ids=this.g.net.conns.map(c=>c.voiceId).filter(Boolean);for(const c of this.g.net.conns)c.send({k:'v-roster',self:c.voiceId,ids})}
+ listen(e){if(!e.streams?.[0])return;const a=document.createElement('audio');a.autoplay=true;a.playsInline=true;a.srcObject=e.streams[0];a.style.display='none';document.body.append(a);this.audioEls.push(a);a.play().catch(()=>this.status('Klicke erneut auf Voice-Chat, um Sprache freizugeben.'))}
+ attach(c){if(!c?.pc||this.peers.has(c.pc))return;const pc=c.pc;this.peers.add(pc);$('voiceDock').style.display='flex';this.status('Online · Voice-Chat kann gestartet werden');pc.ontrack=e=>this.listen(e);if(this.stream)this.sendTo(pc)}
+ sendTo(pc){const sender=pc.getSenders().find(s=>s.track?.kind=='audio')||pc.getTransceivers().find(t=>t.receiver.track.kind=='audio')?.sender;if(sender&&this.stream)sender.replaceTrack(this.stream.getAudioTracks()[0]||null).catch(()=>{})}
+ sendSignal(to,sdp){this.g.net.up?.send({k:'v-signal',to,from:this.self,sdp})}
+ async makeMesh(id,offer){if(this.mesh.has(id))return this.mesh.get(id);const pc=newPC();this.mesh.set(id,pc);pc.ontrack=e=>this.listen(e);pc.onconnectionstatechange=()=>{if(['failed','closed'].includes(pc.connectionState))this.mesh.delete(id)};if(this.stream)this.sendTo(pc);if(offer){await pc.setLocalDescription(await pc.createOffer());await gathered(pc);this.sendSignal(id,pc.localDescription)}return pc}
+ roster(m){this.self=m.self;const live=new Set(m.ids.filter(id=>id!=this.self));for(const[id,pc]of this.mesh)if(!live.has(id)){pc.close();this.mesh.delete(id)}for(const id of live)if(this.self<id&&!this.mesh.has(id))this.makeMesh(id,true).catch(e=>console.warn('Voice peer setup',e))}
+ signalHost(c,m){if(m.k!='v-signal')return false;const target=this.g.net.conns.find(x=>x.voiceId==m.to);if(target)target.send({k:'v-signal',from:c.voiceId,sdp:m.sdp});return true}
+ async handleClient(m){if(m.k=='v-roster'){this.roster(m);return true}if(m.k!='v-signal')return false;try{const pc=await this.makeMesh(m.from,false);await pc.setRemoteDescription(m.sdp);if(m.sdp.type=='offer'){await pc.setLocalDescription(await pc.createAnswer());await gathered(pc);this.sendSignal(m.from,pc.localDescription)}}catch(e){console.warn('Voice signal',e)}return true}
+ async start(){if(this.stream){this.status(this.muted?'Mikrofon stummgeschaltet':'Mikrofon aktiv · Gäste sprechen direkt miteinander');return}if(!this.g.net.online){this.status('Verbinde zuerst mit einem Online-Raum.');return}if(!navigator.mediaDevices?.getUserMedia){this.status('Mikrofon braucht einen aktuellen Browser und HTTPS.');return}try{this.stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:false});this.muted=false;[...this.peers,...this.mesh.values()].forEach(pc=>this.sendTo(pc));$('voice').textContent='🎙 Voice-Chat aktiv';$('mute').disabled=false;$('mute').textContent='Stummschalten';this.status('Mikrofon aktiv · Gäste sprechen direkt miteinander')}catch(e){this.status(e.name=='NotAllowedError'?'Mikrofonzugriff wurde blockiert. Erlaube das Mikrofon in den Browser-Einstellungen.':'Mikrofon konnte nicht gestartet werden.');console.warn(e)}}
+ toggleMute(){if(!this.stream)return;this.muted=!this.muted;this.stream.getAudioTracks().forEach(t=>t.enabled=!this.muted);$('mute').textContent=this.muted?'Mikrofon einschalten':'Stummschalten';this.status(this.muted?'Mikrofon stummgeschaltet':'Mikrofon aktiv · über den Host verbunden')}
+ stop(){this.stream?.getTracks().forEach(t=>t.stop());this.stream=null;this.peers.clear();this.mesh.forEach(pc=>pc.close());this.mesh.clear();this.self=null;this.audioEls.forEach(a=>{a.srcObject=null;a.remove()});this.audioEls=[];$('voiceDock').style.display='none';$('voice').textContent='🎙 Voice-Chat starten';$('mute').disabled=true;$('mute').textContent='Stummschalten';this.status('Sprache ist aus')}
+}
 class GameEngine{
  constructor(){const r=this.renderer=new THREE.WebGLRenderer({antialias:true});r.setPixelRatio(Math.min(devicePixelRatio,2));document.body.prepend(r.domElement);
   this.scene=new THREE.Scene();this.scene.background=new THREE.Color(0x07122a);this.scene.fog=new THREE.Fog(0x07122a,25,70);this.cam=new THREE.PerspectiveCamera(80,1,.02,120);this.cam.rotation.order="YXZ";this.world=new THREE.Group();this.scene.add(this.cam,this.world);
-  this.arena=new ArenaBuilder(this.scene);this.nav=new Nav(this.arena);this.level=1;this.audio=new AudioEngine();this.weapons=new WeaponSystem(this.cam);this.shop=new ShopSystem(this);this.hud=new HUD(this);this.echo=new EchoRecorder(this);
-  this.net=new NetcodeP2P(this);this.gm={};this.sm={};this.sid=0;this.nades=[];this.parts=[];this.blind=0;this.keys={};this.actors=[];this.shots=[];this.fx=[];this.domes=[];this.phase="menu";this.score=[0,0];this.round=1;this.timer=0;this.shake=0;this.stop=0;this.sens=1;this.input();
+  this.arena=new ArenaBuilder(this.scene);this.nav=new Nav(this.arena);this.level=1;this.audio=new AudioEngine();this.audio.arena=this.arena;this.weapons=new WeaponSystem(this.cam);this.shop=new ShopSystem(this);this.hud=new HUD(this);this.echo=new EchoRecorder(this);
+  this.net=new NetcodeP2P(this);this.voice=new VoiceChat(this);this.gm={};this.sm={};this.sid=0;this.nades=[];this.parts=[];this.blind=0;this.keys={};this.actors=[];this.shots=[];this.fx=[];this.domes=[];this.phase="menu";this.score=[0,0];this.round=1;this.timer=0;this.shake=0;this.stop=0;this.sens=1;this.input();
   const size=()=>{r.setSize(innerWidth,innerHeight);this.cam.aspect=innerWidth/innerHeight;this.cam.updateProjectionMatrix()};addEventListener("resize",size);size();
   let last=performance.now();r.setAnimationLoop(t=>{const dt=Math.min(.05,(t-last)/1000);last=t;this.update(dt);r.render(this.scene,this.cam)})}
  input(){const c=this.renderer.domElement,lock=()=>{try{c.requestPointerLock()?.catch?.(()=>{})}catch{}};
@@ -333,7 +354,8 @@ class GameEngine{
   addEventListener("wheel",e=>{const p=this.me;if(!p||this.phase!="live")return;const own=[0,1,2,3,4].filter(i=>p.inv[i]);this.swap(own[(own.indexOf(p.slot)+(e.deltaY>0?1:own.length-1))%own.length])});
   document.addEventListener("pointerlockchange",()=>{if(!document.pointerLockElement&&this.phase=="live")this.pause(true)});
   for(const id of["sens","sens2"])$(id).oninput=e=>{this.sens=+e.target.value;$("sens").value=$("sens2").value=this.sens};
-  for(const id of["vol","vol2"])$(id).oninput=e=>{this.audio.volume(+e.target.value);$("vol").value=$("vol2").value=this.audio.vol};
+  const saved=(k,d)=>{try{return Math.max(0,Math.min(1.2,+(localStorage.getItem(k)??d)))}catch{return d}},master=saved("echo-master",.6),effects=saved("echo-sfx",.85);this.audio.volume(master);this.audio.effects(effects);$("vol").value=$("vol2").value=master;$("sfx").value=$("sfx2").value=effects;
+  for(const id of["vol","vol2"])$(id).oninput=e=>{this.audio.volume(+e.target.value);$("vol").value=$("vol2").value=this.audio.vol};for(const id of["sfx","sfx2"])$(id).oninput=e=>{this.audio.effects(+e.target.value);$("sfx").value=$("sfx2").value=this.audio.fx};
   document.addEventListener("pointerover",e=>{const t=e.target.closest?.("button,.seg b");if(t&&!t.contains(e.relatedTarget))this.audio.ui()});
   document.addEventListener("pointerdown",e=>{this.audio.init();if(e.target.closest?.("button,.seg b"))this.audio.tick()});
   $("go").onclick=()=>{this.audio.init();if(!this.client)this.newMatch()};$("host").onclick=()=>{this.audio.init();this.net.host()};$("join").onclick=()=>{this.audio.init();this.net.join($("code").value)};$("resume").onclick=()=>{this.pause(false);lock()};this.lock=lock}
@@ -357,14 +379,14 @@ class GameEngine{
  slow(p){return this.domes.some(d=>d.m.position.distanceTo(V(p.x,0,p.z))<4.5)?.3:1}
  // Der Anchor bremst nur Echos und deren Geschosse, nicht lebende Spieler
  wish(){const k=this.keys,p=this.me,f=(k.KeyW?1:0)-(k.KeyS?1:0),s=(k.KeyD?1:0)-(k.KeyA?1:0),v=V(s,0,-f).applyAxisAngle(V(0,1,0),p.yaw);return v.lengthSq()?v.normalize():V(0,0,-1).applyAxisAngle(V(0,1,0),p.yaw)}
- swap(i){const p=this.me;if(p&&p.inv[i]&&p.slot!=i){p.slot=i;p.reloading=0;p.cd=.25;this.weapons.eq=1}}
+ swap(i){const p=this.me;if(p&&p.inv[i]&&p.slot!=i){p.slot=i;p.reloading=0;p.cd=.25;this.weapons.eq=1;this.audio.switch()}}
  reload(a){const w=a.inv[a.slot],c=CFG.W[a.slot];if(a.reloading<=0&&w.res&&w.mag<c.mag){a.reloading=c.reload;if(a==this.me)this.audio.reload(c.reload)}}
  dash(a,dir){if(a.dashCd>0||!a.alive)return;a.dashCd=4;a.dash=.16;a.inv_t=.25;a.dashDir=dir.clone().normalize();if(this.client)this.net.up.send({k:"dash"});if(a==this.me)this.audio.whoosh()}
  useAnchor(a){if(!a.alive||a.anchorCd>0)return;a.anchorCd=10;if(this.client)return this.net.up.send({k:"anchor"});const p=a.pos.clone();a.tape.ev.push({t:this.timer,anchor:true,p});this.anchor(p,a.team)}
  anchor(p,team){this.net.emit(["d",p.toArray(),team]);const m=new THREE.Mesh(new THREE.SphereGeometry(4.5,16,10),new THREE.MeshBasicMaterial({color:CFG.col[team],wireframe:true,transparent:true,opacity:.18}));m.position.copy(p);this.world.add(m);this.domes.push({m,life:4});this.audio.anchor(p)}
  line(a,b,color,life,op=1){this.net.emit(["l",a.toArray(),b.toArray(),color,life,op]);const l=new THREE.Line(new THREE.BufferGeometry().setFromPoints([a,b]),new THREE.LineBasicMaterial({color,transparent:true,opacity:op,blending:THREE.AdditiveBlending}));this.world.add(l);this.fx.push({l,life});if(life==.08)this.burst(b,color,5,3);return l}
  spread(a,aim){const w=a.slot;return CFG.W[w].spread*(aim?.3:1)+[0,.022,.05,.06,.08,.004][a.state]+(w==4&&!aim?.07:0)}
- fire(a,err=0){if(this.phase!="live")return false;const w=CFG.W[a.slot],am=a.inv[a.slot];if(a.cd>0||a.reloading>0||!a.alive)return false;if(!am.mag){this.reload(a);return false}am.mag--;a.cd=w.delay;
+ fire(a,err=0){if(this.phase!="live")return false;const w=CFG.W[a.slot],am=a.inv[a.slot];if(a.cd>0||a.reloading>0||!a.alive)return false;if(!am.mag){if(a==this.me)this.audio.dryFire();this.reload(a);return false}am.mag--;a.cd=w.delay;
   const me=a==this.me,o=a.eye(),sp=this.spread(a,me&&this.aim)+err,dirs=Array.from({length:w.pel},()=>V(0,0,-1).applyEuler(new THREE.Euler(a.pitch+rnd(sp),a.yaw+rnd(sp),0,"YXZ")));
   if(this.client)this.net.up.send({k:"fire",w:a.slot,o:o.toArray(),d:dirs.map(d=>d.toArray())});else this.shoot(a,o,dirs);
   this.audio.shot(a.slot,1,false,me?null:a.pos);if(me){this.weapons.kick+=w.kick*4;this.weapons.fl=.04;a.pitch+=w.kick;a.yaw+=rnd(w.kick/3);this.shake+=w.kick}return true}
@@ -372,7 +394,7 @@ class GameEngine{
   for(const d of dirs){let t=this.arena.ray(o,d),hit=null,top=0;for(const e of this.actors)if(e.alive&&e.team!=a.team){const q=e.pos,h=e.state==5?1.35:1.85,u=this.arena.slab(o,d,[q.x-.4,0,q.z-.4],[q.x+.4,h,q.z+.4]);if(u<t){t=u;hit=e;top=h}}
    const end=o.clone().addScaledVector(d,t),from=a==this.me?o.clone().add(V(.2,-.2,-.6).applyQuaternion(this.cam.quaternion)):o;this.line(from,end,CFG.col[a.team],.08);this.trace.push([from,end,a.team]);
    if(hit)this.hurt(hit,w.dmg*(end.y>top-.4?1.6:1),a,a.name)}}
- remote(c,m){const a=this.actors.find(a=>a.conn==c);if(!a)return;if(m.k=="buy"){if(this.phase=="buy")this.shop.buy(a,m.i);return}if(!a.alive||!(this.phase=="live"||this.phase=="count"&&(m.k=="in"||m.k=="dash")))return;
+ remote(c,m){if(this.voice.signalHost(c,m))return;const a=this.actors.find(a=>a.conn==c);if(!a)return;if(m.k=="buy"){if(this.phase=="buy")this.shop.buy(a,m.i);return}if(!a.alive||!(this.phase=="live"||this.phase=="count"&&(m.k=="in"||m.k=="dash")))return;
   if(m.k=="in"){const[x,z,yaw,pitch,state,slot]=m.p;a.pos.set(x,0,z);Object.assign(a,{yaw,pitch,state});if(a.inv[slot])a.slot=slot}
   else if(m.k=="fire"){a.slot=m.w;this.audio.shot(m.w,1,false,a.pos);this.shoot(a,V(...m.o),m.d.map(d=>V(...d)))}else if(m.k=="dash")a.inv_t=.25;else if(m.k=="anchor")this.useAnchor(a);else if(m.k=="nade")this.throwNade(a,m.i,V(...m.o),V(...m.d))}
  snap(m){const g=this,p=g.me;if(!p)return;const fresh=m.ph!=g.phase;g.phase=m.ph;g.round=m.r;g.score=m.sc;g.timer=m.t;
